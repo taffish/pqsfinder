@@ -1,0 +1,384 @@
+#!/usr/bin/env Rscript
+
+CLI_VERSION <- "2.28.0"
+
+usage <- function(file = stdout()) {
+  cat(
+    "pqsfinder-scan ", CLI_VERSION, "\n\n",
+    "Scan DNA or RNA FASTA records for potential G-quadruplex-forming sequences.\n",
+    "This is a TAFFISH-maintained file interface over the upstream pqsfinder R API.\n\n",
+    "Usage:\n",
+    "  pqsfinder-scan --input sequences.fa --output hits.tsv [options]\n\n",
+    "Required:\n",
+    "  --input PATH             Input FASTA file. Gzip-compressed FASTA is accepted.\n",
+    "  --output PATH            Output hit table in TSV format.\n\n",
+    "Input and output:\n",
+    "  --type dna|rna           Input alphabet (default: dna).\n",
+    "  --output-fasta PATH      Write matched PQS intervals as FASTA.\n",
+    "  --density-output PATH    Write per-position density and maximum score TSV.\n",
+    "                            This option enables deep search.\n",
+    "  --force                  Replace existing output files.\n\n",
+    "Search options:\n",
+    "  --strand +|-|*           Search one or both strands (default: *).\n",
+    "  --overlapping            Report overlapping PQS hits.\n",
+    "  --deep                   Compute density and maximum-score vectors.\n",
+    "  --max-len INT            Maximum PQS length (default: 50).\n",
+    "  --min-score INT          Positive minimum PQS score (default: 47).\n",
+    "  --run-min-len INT        Minimum G-run length (default: 2).\n",
+    "  --run-max-len INT        Maximum G-run length (default: 11).\n",
+    "  --loop-min-len INT       Minimum loop length (default: 0).\n",
+    "  --loop-max-len INT       Maximum loop length (default: 30).\n",
+    "  --max-bulges INT         Maximum runs with a bulge (default: 3).\n",
+    "  --max-mismatches INT     Maximum runs with a mismatch (default: 3).\n",
+    "  --max-defects INT        Maximum total defects (default: 3).\n",
+    "  --run-regex REGEX        Override the upstream run regular expression.\n\n",
+    "Other:\n",
+    "  -h, --help               Show this help.\n",
+    "  --version                Show helper and upstream package version.\n\n",
+    "For custom scoring functions and the complete R object API, use Rscript.\n",
+    sep = "",
+    file = file
+  )
+}
+
+fail <- function(message, status = 2L) {
+  cat("pqsfinder-scan: ", message, "\n", sep = "", file = stderr())
+  quit(save = "no", status = status)
+}
+
+parse_integer <- function(value, option, minimum = NULL) {
+  parsed <- suppressWarnings(as.integer(value))
+  if (is.na(parsed) || as.character(parsed) != value) {
+    fail(paste(option, "requires an integer"))
+  }
+  if (!is.null(minimum) && parsed < minimum) {
+    fail(paste(option, "must be >=", minimum))
+  }
+  parsed
+}
+
+args <- commandArgs(trailingOnly = TRUE)
+
+if (length(args) == 0L) {
+  usage(stderr())
+  quit(save = "no", status = 2L)
+}
+if (length(args) == 1L && args[[1L]] %in% c("-h", "--help")) {
+  usage()
+  quit(save = "no", status = 0L)
+}
+if (length(args) == 1L && args[[1L]] == "--version") {
+  cat("pqsfinder-scan ", CLI_VERSION, "\n", sep = "")
+  quit(save = "no", status = 0L)
+}
+
+options <- list(
+  input = NULL,
+  output = NULL,
+  type = "dna",
+  output_fasta = NULL,
+  density_output = NULL,
+  strand = "*",
+  overlapping = FALSE,
+  deep = FALSE,
+  force = FALSE,
+  max_len = "50",
+  min_score = "47",
+  run_min_len = "2",
+  run_max_len = "11",
+  loop_min_len = "0",
+  loop_max_len = "30",
+  max_bulges = "3",
+  max_mismatches = "3",
+  max_defects = "3",
+  run_regex = "G{1,10}.{0,9}G{1,10}"
+)
+
+value_options <- c(
+  "--input" = "input",
+  "--output" = "output",
+  "--type" = "type",
+  "--output-fasta" = "output_fasta",
+  "--density-output" = "density_output",
+  "--strand" = "strand",
+  "--max-len" = "max_len",
+  "--min-score" = "min_score",
+  "--run-min-len" = "run_min_len",
+  "--run-max-len" = "run_max_len",
+  "--loop-min-len" = "loop_min_len",
+  "--loop-max-len" = "loop_max_len",
+  "--max-bulges" = "max_bulges",
+  "--max-mismatches" = "max_mismatches",
+  "--max-defects" = "max_defects",
+  "--run-regex" = "run_regex"
+)
+
+flag_options <- c(
+  "--overlapping" = "overlapping",
+  "--deep" = "deep",
+  "--force" = "force"
+)
+
+index <- 1L
+while (index <= length(args)) {
+  argument <- args[[index]]
+  if (argument %in% names(value_options)) {
+    if (index == length(args)) {
+      fail(paste("missing value for", argument))
+    }
+    key <- unname(value_options[[argument]])
+    options[[key]] <- args[[index + 1L]]
+    index <- index + 2L
+  } else if (argument %in% names(flag_options)) {
+    key <- unname(flag_options[[argument]])
+    options[[key]] <- TRUE
+    index <- index + 1L
+  } else if (argument %in% c("-h", "--help")) {
+    usage()
+    quit(save = "no", status = 0L)
+  } else if (argument == "--version") {
+    cat("pqsfinder-scan ", CLI_VERSION, "\n", sep = "")
+    quit(save = "no", status = 0L)
+  } else {
+    fail(paste("unknown option:", argument))
+  }
+}
+
+if (is.null(options$input)) {
+  fail("--input is required")
+}
+if (is.null(options$output)) {
+  fail("--output is required")
+}
+if (!file.exists(options$input) || dir.exists(options$input)) {
+  fail(paste("input FASTA does not exist or is not a file:", options$input))
+}
+
+options$type <- tolower(options$type)
+if (!options$type %in% c("dna", "rna")) {
+  fail("--type must be dna or rna")
+}
+if (!options$strand %in% c("+", "-", "*")) {
+  fail("--strand must be +, -, or *")
+}
+
+max_len <- parse_integer(options$max_len, "--max-len", 1L)
+min_score <- parse_integer(options$min_score, "--min-score", 1L)
+run_min_len <- parse_integer(options$run_min_len, "--run-min-len", 1L)
+run_max_len <- parse_integer(options$run_max_len, "--run-max-len", 1L)
+loop_min_len <- parse_integer(options$loop_min_len, "--loop-min-len", 0L)
+loop_max_len <- parse_integer(options$loop_max_len, "--loop-max-len", 0L)
+max_bulges <- parse_integer(options$max_bulges, "--max-bulges", 0L)
+max_mismatches <- parse_integer(options$max_mismatches, "--max-mismatches", 0L)
+max_defects <- parse_integer(options$max_defects, "--max-defects", 0L)
+
+if (run_min_len > run_max_len) {
+  fail("--run-min-len cannot exceed --run-max-len")
+}
+if (loop_min_len > loop_max_len) {
+  fail("--loop-min-len cannot exceed --loop-max-len")
+}
+
+output_paths <- unlist(
+  Filter(
+    Negate(is.null),
+    list(options$output, options$output_fasta, options$density_output)
+  ),
+  use.names = FALSE
+)
+if (anyDuplicated(output_paths)) {
+  fail("output paths must be distinct")
+}
+if (!options$force) {
+  existing <- output_paths[file.exists(output_paths)]
+  if (length(existing)) {
+    fail(paste("output already exists; use --force to replace:", existing[[1L]]))
+  }
+}
+
+ensure_parent <- function(path) {
+  parent <- dirname(path)
+  if (!dir.exists(parent) && !dir.create(parent, recursive = TRUE, showWarnings = FALSE)) {
+    fail(paste("cannot create output directory:", parent))
+  }
+}
+invisible(lapply(output_paths, ensure_parent))
+
+suppressPackageStartupMessages({
+  library(pqsfinder)
+  library(Biostrings)
+  library(IRanges)
+  library(S4Vectors)
+})
+
+sequences <- tryCatch(
+  {
+    if (options$type == "dna") {
+      Biostrings::readDNAStringSet(options$input, format = "fasta", use.names = TRUE)
+    } else {
+      Biostrings::readRNAStringSet(options$input, format = "fasta", use.names = TRUE)
+    }
+  },
+  error = function(error) fail(paste("cannot read FASTA:", conditionMessage(error)))
+)
+
+if (length(sequences) == 0L) {
+  fail("input FASTA contains no records")
+}
+
+sequence_ids <- names(sequences)
+if (is.null(sequence_ids)) {
+  sequence_ids <- rep("", length(sequences))
+}
+missing_names <- is.na(sequence_ids) | sequence_ids == ""
+sequence_ids[missing_names] <- paste0("sequence_", which(missing_names))
+sequence_ids <- gsub("[\t\r\n]+", " ", sequence_ids)
+
+empty_hits <- data.frame(
+  sequence_id = character(),
+  hit_id = character(),
+  start = integer(),
+  end = integer(),
+  width = integer(),
+  strand = character(),
+  score = integer(),
+  nt = integer(),
+  nb = integer(),
+  nm = integer(),
+  rl1 = integer(),
+  rl2 = integer(),
+  rl3 = integer(),
+  ll1 = integer(),
+  ll2 = integer(),
+  ll3 = integer(),
+  matched_sequence = character(),
+  stringsAsFactors = FALSE
+)
+
+hit_tables <- list()
+density_tables <- list()
+fasta_sequences <- character()
+fasta_names <- character()
+total_hits <- 0L
+deep_search <- isTRUE(options$deep) || !is.null(options$density_output)
+
+for (record_index in seq_along(sequences)) {
+  subject <- sequences[[record_index]]
+  hits <- pqsfinder::pqsfinder(
+    subject,
+    strand = options$strand,
+    overlapping = options$overlapping,
+    max_len = max_len,
+    min_score = min_score,
+    run_min_len = run_min_len,
+    run_max_len = run_max_len,
+    loop_min_len = loop_min_len,
+    loop_max_len = loop_max_len,
+    max_bulges = max_bulges,
+    max_mismatches = max_mismatches,
+    max_defects = max_defects,
+    run_re = options$run_regex,
+    deep = deep_search
+  )
+
+  if (length(hits) > 0L) {
+    metadata <- as.data.frame(S4Vectors::mcols(hits))
+    local_indices <- seq_len(length(hits))
+    safe_id <- gsub("[^A-Za-z0-9_.-]+", "_", sequence_ids[[record_index]])
+    hit_ids <- paste0(safe_id, ":pqs:", local_indices)
+    hit_tables[[length(hit_tables) + 1L]] <- data.frame(
+      sequence_id = rep(sequence_ids[[record_index]], length(hits)),
+      hit_id = hit_ids,
+      start = IRanges::start(hits),
+      end = IRanges::end(hits),
+      width = IRanges::width(hits),
+      strand = as.character(metadata$strand),
+      score = as.integer(metadata$score),
+      nt = as.integer(metadata$nt),
+      nb = as.integer(metadata$nb),
+      nm = as.integer(metadata$nm),
+      rl1 = as.integer(metadata$rl1),
+      rl2 = as.integer(metadata$rl2),
+      rl3 = as.integer(metadata$rl3),
+      ll1 = as.integer(metadata$ll1),
+      ll2 = as.integer(metadata$ll2),
+      ll3 = as.integer(metadata$ll3),
+      matched_sequence = as.character(hits),
+      stringsAsFactors = FALSE
+    )
+    fasta_sequences <- c(fasta_sequences, as.character(hits))
+    fasta_names <- c(
+      fasta_names,
+      paste0(
+        hit_ids,
+        ";start=", IRanges::start(hits),
+        ";end=", IRanges::end(hits),
+        ";strand=", as.character(metadata$strand),
+        ";score=", as.integer(metadata$score)
+      )
+    )
+    total_hits <- total_hits + length(hits)
+  }
+
+  if (!is.null(options$density_output)) {
+    density_tables[[length(density_tables) + 1L]] <- data.frame(
+      sequence_id = rep(sequence_ids[[record_index]], length(subject)),
+      position = seq_len(length(subject)),
+      density = as.integer(density(hits)),
+      max_score = as.integer(maxScores(hits)),
+      stringsAsFactors = FALSE
+    )
+  }
+}
+
+hit_table <- if (length(hit_tables)) {
+  do.call(rbind, hit_tables)
+} else {
+  empty_hits
+}
+
+utils::write.table(
+  hit_table,
+  file = options$output,
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = TRUE,
+  na = ""
+)
+
+if (!is.null(options$output_fasta)) {
+  if (length(fasta_sequences)) {
+    output_set <- if (options$type == "dna") {
+      Biostrings::DNAStringSet(fasta_sequences)
+    } else {
+      Biostrings::RNAStringSet(fasta_sequences)
+    }
+    names(output_set) <- fasta_names
+    Biostrings::writeXStringSet(output_set, options$output_fasta, format = "fasta")
+  } else {
+    writeLines(character(), options$output_fasta)
+  }
+}
+
+if (!is.null(options$density_output)) {
+  density_table <- do.call(rbind, density_tables)
+  utils::write.table(
+    density_table,
+    file = options$density_output,
+    sep = "\t",
+    quote = FALSE,
+    row.names = FALSE,
+    col.names = TRUE,
+    na = ""
+  )
+}
+
+cat(
+  "pqsfinder-scan: records=", length(sequences),
+  " hits=", total_hits,
+  " output=", options$output,
+  "\n",
+  sep = "",
+  file = stderr()
+)

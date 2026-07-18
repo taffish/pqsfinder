@@ -1,0 +1,40 @@
+#!/usr/bin/env Rscript
+
+version_of <- function(package) {
+  unname(utils::packageDescription(package, fields = "Version"))
+}
+
+rows <- data.frame(
+  component = c(
+    "R",
+    "Bioconductor",
+    "pqsfinder",
+    "Biostrings",
+    "GenomicRanges",
+    "IRanges",
+    "S4Vectors",
+    "Rcpp",
+    "BH"
+  ),
+  version = c(
+    paste(R.version$major, R.version$minor, sep = "."),
+    as.character(BiocManager::version()),
+    version_of("pqsfinder"),
+    version_of("Biostrings"),
+    version_of("GenomicRanges"),
+    version_of("IRanges"),
+    version_of("S4Vectors"),
+    version_of("Rcpp"),
+    version_of("BH")
+  ),
+  stringsAsFactors = FALSE
+)
+
+utils::write.table(
+  rows,
+  file = stdout(),
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = FALSE
+)
