@@ -1,0 +1,6 @@
+{
+  "artifact": "taf-pqsfinder-v2.30.0-r1",
+  "schema": "taffish.build/v1",
+  "source_sha256": "37167b102aaee39a646ae9c8eb7255abcc06a951eb1d39d837c61e45e3348344",
+  "wrapper_sha256": "b2487f886c46bb837e79b179d79d03b3255bb534f96e02d6136c9fe2e4a8f986"
+}

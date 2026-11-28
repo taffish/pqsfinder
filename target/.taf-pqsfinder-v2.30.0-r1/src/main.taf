@@ -1,0 +1,2 @@
+<taf-app:container:ghcr.io/taffish/pqsfinder:2.30.0-r1>
+Rscript ::*ARGV*::

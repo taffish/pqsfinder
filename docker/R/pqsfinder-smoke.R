@@ -5,7 +5,7 @@ suppressPackageStartupMessages({
   library(S4Vectors)
 })
 
-stopifnot(as.character(packageVersion("pqsfinder")) == "2.28.0")
+stopifnot(as.character(packageVersion("pqsfinder")) == "2.30.0")
 
 dna <- Biostrings::DNAString("GGGAGGGAGGGAGGG")
 dna_hits <- pqsfinder::pqsfinder(

@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-CLI_VERSION <- "2.28.0"
+CLI_VERSION <- "2.30.0"
 
 usage <- function(file = stdout()) {
   cat(
@@ -44,6 +44,12 @@ usage <- function(file = stdout()) {
 fail <- function(message, status = 2L) {
   cat("pqsfinder-scan: ", message, "\n", sep = "", file = stderr())
   quit(save = "no", status = status)
+}
+
+# R's file_test("-f") also accepts FIFOs. Use the system regular-file predicate
+# so a special file cannot block the FASTA reader or be replaced as an output.
+regular <- function(path) {
+  identical(system2("/usr/bin/test", c("-f", shQuote(path))), 0L)
 }
 
 parse_integer <- function(value, option, minimum = NULL) {
@@ -150,7 +156,7 @@ if (is.null(options$input)) {
 if (is.null(options$output)) {
   fail("--output is required")
 }
-if (!file.exists(options$input) || dir.exists(options$input)) {
+if (!regular(options$input)) {
   fail(paste("input FASTA does not exist or is not a file:", options$input))
 }
 
@@ -186,8 +192,13 @@ output_paths <- unlist(
   ),
   use.names = FALSE
 )
-if (anyDuplicated(output_paths)) {
-  fail("output paths must be distinct")
+linked <- function(path) {
+  target <- Sys.readlink(path)
+  !is.na(target) && nzchar(target)
+}
+if (any(vapply(output_paths, linked, logical(1))) ||
+    any(vapply(output_paths, function(path) file.exists(path) && !regular(path), logical(1)))) {
+  fail("outputs must be regular files, not directories or symbolic links")
 }
 if (!options$force) {
   existing <- output_paths[file.exists(output_paths)]
@@ -204,6 +215,22 @@ ensure_parent <- function(path) {
 }
 invisible(lapply(output_paths, ensure_parent))
 
+# Resolve parent aliases before any output is opened. Never overwrite the input.
+canonical <- function(path) {
+  if (file.exists(path)) normalizePath(path, mustWork = TRUE) else
+    file.path(normalizePath(dirname(path), mustWork = TRUE), basename(path))
+}
+resolved_outputs <- vapply(output_paths, canonical, character(1))
+if (anyDuplicated(resolved_outputs) || canonical(options$input) %in% resolved_outputs) {
+  fail("outputs must be distinct and must not replace the input FASTA")
+}
+for (path in output_paths) {
+  if (file.access(dirname(path), 2L) != 0L ||
+      (file.exists(path) && file.access(path, 2L) != 0L)) {
+    fail(paste("output is not writable:", path))
+  }
+}
+
 suppressPackageStartupMessages({
   library(pqsfinder)
   library(Biostrings)
@@ -219,12 +246,14 @@ sequences <- tryCatch(
       Biostrings::readRNAStringSet(options$input, format = "fasta", use.names = TRUE)
     }
   },
-  error = function(error) fail(paste("cannot read FASTA:", conditionMessage(error)))
+  error = function(error) fail(paste("cannot read FASTA:", conditionMessage(error))),
+  warning = function(warning) fail(paste("invalid FASTA:", conditionMessage(warning)))
 )
 
 if (length(sequences) == 0L) {
   fail("input FASTA contains no records")
 }
+if (any(width(sequences) == 0L)) fail("input FASTA contains an empty sequence")
 
 sequence_ids <- names(sequences)
 if (is.null(sequence_ids)) {
@@ -337,15 +366,28 @@ hit_table <- if (length(hit_tables)) {
   empty_hits
 }
 
-utils::write.table(
+# Publish each file by rename: --force replaces its directory entry rather than
+# truncating a hard-linked input or following an output symlink. The output parent
+# must be trusted and stable; this is not a multi-file transaction.
+publish_file <- function(path, writer) {
+  temporary <- tempfile(pattern = ".pqsfinder-", tmpdir = dirname(path))
+  on.exit(unlink(temporary), add = TRUE)
+  writer(temporary)
+  if (linked(path) || (file.exists(path) && (!regular(path) || !options$force))) {
+    stop("output changed or already exists: ", path)
+  }
+  if (!file.rename(temporary, path)) stop("cannot publish output: ", path)
+}
+
+publish_file(options$output, function(destination) utils::write.table(
   hit_table,
-  file = options$output,
+  file = destination,
   sep = "\t",
   quote = FALSE,
   row.names = FALSE,
   col.names = TRUE,
   na = ""
-)
+))
 
 if (!is.null(options$output_fasta)) {
   if (length(fasta_sequences)) {
@@ -355,23 +397,24 @@ if (!is.null(options$output_fasta)) {
       Biostrings::RNAStringSet(fasta_sequences)
     }
     names(output_set) <- fasta_names
-    Biostrings::writeXStringSet(output_set, options$output_fasta, format = "fasta")
+    publish_file(options$output_fasta, function(destination)
+      Biostrings::writeXStringSet(output_set, destination, format = "fasta"))
   } else {
-    writeLines(character(), options$output_fasta)
+    publish_file(options$output_fasta, function(destination) writeLines(character(), destination))
   }
 }
 
 if (!is.null(options$density_output)) {
   density_table <- do.call(rbind, density_tables)
-  utils::write.table(
+  publish_file(options$density_output, function(destination) utils::write.table(
     density_table,
-    file = options$density_output,
+    file = destination,
     sep = "\t",
     quote = FALSE,
     row.names = FALSE,
     col.names = TRUE,
     na = ""
-  )
+  ))
 }
 
 cat(

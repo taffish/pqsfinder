@@ -1,0 +1,49 @@
+[package]
+name = "pqsfinder"
+kind = "tool"
+version = "2.30.0"
+release = 1
+license = "Apache-2.0"
+main = "src/main.taf"
+
+[repository]
+url = "https://github.com/taffish/pqsfinder"
+
+[command]
+name = "taf-pqsfinder"
+
+[runtime]
+pipe = true
+command_mode = true
+
+[container]
+image = "ghcr.io/taffish/pqsfinder:2.30.0-r1"
+dockerfile = "docker/Dockerfile"
+build_platforms = "linux/amd64,linux/arm64"
+
+[meta]
+domain = "bio"
+categories = ["sequence-analysis", "motif-discovery", "g-quadruplex", "bioconductor"]
+keywords = ["pqsfinder", "Bioconductor", "R", "DNA", "RNA", "G-quadruplex", "G4", "PQS", "motif discovery"]
+description = "Bioconductor pqsfinder 2.30.0 runtime with full R access and a stable FASTA-to-TSV G-quadruplex scanning helper."
+
+[upstream]
+name = "pqsfinder"
+type = "official"
+repo = "https://git.bioconductor.org/packages/pqsfinder"
+homepage = "https://pqsfinder.fi.muni.cz/"
+manual = "https://bioconductor.org/packages/3.24/bioc/vignettes/pqsfinder/inst/doc/pqsfinder.html"
+release_url = "https://bioconductor.org/packages/3.24/bioc/html/pqsfinder.html"
+downloads = "https://bioconductor.org/packages/3.24/bioc/src/contrib/pqsfinder_2.30.0.tar.gz"
+version = "2.30.0"
+license = "BSD-2-Clause"
+citation = "Hon et al. 2017, pqsfinder: an exhaustive and imperfection-tolerant search tool for potential quadruplex-forming sequences in R, Bioinformatics"
+doi = "10.1093/bioinformatics/btx413"
+pmid = "29077807"
+watch = "manual"
+
+[smoke]
+backend = "docker"
+timeout = 300
+exist = ["R", "Rscript", "pqsfinder-scan", "pqsfinder-runtime-info", "bash", "grep", "sed"]
+test = [ "Rscript -e 'stopifnot(as.character(getRversion()) == \"4.6.2\", as.character(BiocManager::version()) == \"3.24\", as.character(packageVersion(\"pqsfinder\")) == \"2.30.0\", packageDescription(\"BH\", fields=\"Version\") == \"1.87.0-1\"); x <- system2(\"pqsfinder-runtime-info\", stdout=TRUE); stopifnot(is.null(attr(x,\"status\")), sum(x == \"pqsfinder\\t2.30.0\") == 1L, sum(x == \"BH\\t1.87.0-1\") == 1L); cat(\"identity_ok\\n\")'", "Rscript -e 'pkgs <- c(\"pqsfinder\",\"Biostrings\",\"GenomicRanges\",\"IRanges\",\"S4Vectors\",\"Rcpp\"); stopifnot(all(vapply(pkgs, requireNamespace, logical(1), quietly=TRUE))); cat(\"modules_ok\\n\")'", "Rscript /opt/pqsfinder/share/testdata/pqsfinder-smoke.R", "v=$(pqsfinder-scan --version) && test \"$v\" = 'pqsfinder-scan 2.30.0' && h=$(pqsfinder-scan --help) && printf '%s\\n' \"$h\" | grep -F 'Scan DNA or RNA FASTA records for potential G-quadruplex-forming sequences'", "Rscript /opt/pqsfinder/share/testdata/helper-smoke.R" ]
