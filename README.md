@@ -1,76 +1,73 @@
 # pqsfinder
 
-`pqsfinder` packages the Bioconductor
-[pqsfinder](https://bioconductor.org/packages/3.24/bioc/html/pqsfinder.html)
-R package for TAFFISH. It preserves the complete upstream R API and adds a
-small TAFFISH-maintained `pqsfinder-scan` file interface for reproducible
-FASTA-to-TSV scanning.
+pqsfinder scans DNA or RNA sequences for potential G-quadruplexes and reports their positions and scores.
 
-## Package Identity
+> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
 
-- App name: `pqsfinder`
-- Command: `taf-pqsfinder`
-- TAFFISH version: `2.30.0-r1`
-- App kind: `tool`
-- Container image: `ghcr.io/taffish/pqsfinder:2.30.0-r1`
-- R version: `4.6.2`
-- Bioconductor release: `3.24`
-- Upstream pqsfinder version: `2.30.0`
-- Upstream source: official Bioconductor release source tarball
-- Upstream license: `BSD-2-Clause`
-- TAFFISH app license: `Apache-2.0`
+**TAFFISH Tool** · `pqsfinder` · `2.30.0-r1` · [Upstream](https://pqsfinder.fi.muni.cz/) · [TAFFISH Hub](https://taffish.github.io/en/apps/pqsfinder/2.30.0-r1/)
 
-The app version follows the pqsfinder package version. Bioconductor `3.24` is
-the pinned runtime release, not the pqsfinder package version.
+**[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
-## What This App Packages
+## Installation
 
-pqsfinder is an R/Bioconductor package with an Rcpp/C++ search engine. Upstream
-does not publish a standalone command-line executable. This app therefore
-provides:
+New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
 
-- `R` and `Rscript`
-- pqsfinder `2.30.0` and its required Depends, Imports, and LinkingTo packages
-- BH `1.87.0-1`, compatibility-pinned because newer BH `1.90.0-1` removes the
-  `boost/cregex.hpp` header still required by pqsfinder `2.30.0`
-- `pqsfinder-scan`, a TAFFISH-maintained FASTA scanning helper
-- `pqsfinder-runtime-info`, a machine-readable runtime version helper
-- upstream DESCRIPTION, NEWS, CITATION, license, vignette, source provenance,
-  and an installed-package manifest under `/opt/pqsfinder/share`
-- a tiny offline R smoke fixture under `/opt/pqsfinder/share/testdata`
+Container platforms: `linux/amd64`, `linux/arm64`.
 
-The official source tarball is verified during image construction with SHA256:
-
-```text
-edd60fc067f231e986a3f9dfc5da4fdda755256368cd556f055ef8de9ec8a777
+```sh
+taf update
+taf install pqsfinder 2.30.0-r1
 ```
 
-## Scope
+## Data and Databases
 
-The complete upstream R interface supports:
+<details>
+<summary>Databases And Optional Packages</summary>
 
-- DNA and RNA sequence scanning
-- positive, negative, or both-strand searches
-- overlapping PQS calls
-- imperfect G-runs with bulges and mismatches
-- configurable run, loop, length, defect, and score thresholds
-- deep search with per-position density and maximum-score vectors
-- custom R scoring functions
-- `PQSViews`, `GRanges`, `DNAStringSet`, and `RNAStringSet` conversions
+pqsfinder itself requires no production database. The upstream vignette uses
+optional packages such as `BSgenome.Hsapiens.UCSC.hg38`, `Gviz`,
+`rtracklayer`, and `ggplot2` for genome-backed examples, visualization, and
+GFF export. Those suggested packages and large genome data are not part of this
+core image. The independent official Web application is not called by the R
+package and is not bundled or started by this app.
 
-The `pqsfinder-scan` helper intentionally covers the stable file-oriented
-subset:
+Provide project sequences as FASTA or use the packaged R API. A richer plotting
+or genome-annotation environment should be composed separately rather than
+making every pqsfinder run carry a large optional visualization and genome
+stack.
 
-- DNA or RNA FASTA input, including gzip-compressed FASTA
-- TSV hit output
-- optional FASTA output for matched intervals
-- optional per-position density and maximum-score TSV
-- common upstream search thresholds
+Project FASTA has no fixed resource-catalog identity and is not downloaded by
+the helper. No database preparation or automatic discovery layer is needed.
+TAFFISH mounts the working directory. For a site-wide FASTA outside it, the
+administrator supplies readable files and traversable directories; users bind
+the reference read-only and write results to their own project directory:
 
-Custom scoring functions, scoring constants and penalties, loop/bulge scoring
-factors, `use_default_scoring`, and direct manipulation of Bioconductor objects
-remain available through R scripts. The helper is maintained by TAFFISH and is
-not an upstream pqsfinder executable.
+```bash
+TAFFISH_CONTAINER_BACKEND=docker \
+TAFFISH_DOCKER_RUN_ARGS="-v /srv/references:/reference:ro" \
+  taf-pqsfinder pqsfinder-scan --input /reference/project.fa --output hits.tsv
+TAFFISH_CONTAINER_BACKEND=podman \
+TAFFISH_PODMAN_RUN_ARGS="-v /srv/references:/reference:ro" \
+  taf-pqsfinder pqsfinder-scan --input /reference/project.fa --output hits.tsv
+TAFFISH_CONTAINER_BACKEND=apptainer \
+TAFFISH_APPTAINER_RUN_ARGS="--bind /srv/references:/reference:ro" \
+  taf-pqsfinder pqsfinder-scan --input /reference/project.fa --output hits.tsv
+```
+
+No `chmod 777` or writable shared reference is required. Reference data keeps
+its own license. Optional genome packages are not silently downloaded.
+
+</details>
+
+## Quick Start
+
+Use DNA sequences in `sequences.fa` and make sure `pqsfinder_hits.tsv` does not already exist.
+
+```sh
+taf-pqsfinder-v2.30.0-r1 pqsfinder-scan  --input sequences.fa  --output pqsfinder_hits.tsv  --strand "'*'"  --min-score 47
+```
+
+Inspect `pqsfinder_hits.tsv` for matches and their sequence IDs.
 
 ## Usage
 
@@ -167,7 +164,7 @@ The outer double quotes pass literal single quotes. Both strands are already
 the default, so `--strand` can usually be omitted. Do not interpolate untrusted
 names into command strings; use a project script with safely quoted paths.
 
-## R API Example
+### R API Example
 
 ```r
 suppressPackageStartupMessages({
@@ -192,7 +189,7 @@ writeXStringSet(as(hits, "DNAStringSet"), "hits.fa")
 Use an R script for `custom_scoring_fn`, custom `run_re`, advanced object
 inspection, plotting, or integration with other Bioconductor packages.
 
-## Command Mode
+### Command Mode
 
 The app uses the standard thin TAFFISH wrapper:
 
@@ -223,7 +220,17 @@ vignette, R help such as `help(package = "pqsfinder")`, or the helper help.
 `taf-pqsfinder -- --version` shows Rscript's version; `taf-pqsfinder --version`
 shows the TAFFISH wrapper version.
 
-## Inputs
+### TAFFISH help
+
+```sh
+taf-pqsfinder-v2.30.0-r1 --help
+```
+
+See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/pqsfinder/2.30.0-r1/) for the original help and, where available, structured guides, parameters and command previews.
+
+## Inputs and Outputs
+
+### Inputs
 
 | Input | Meaning | Notes |
 | --- | --- | --- |
@@ -234,7 +241,7 @@ shows the TAFFISH wrapper version.
 
 No external database is required for core pqsfinder analysis.
 
-## Helper Outputs
+### Helper Outputs
 
 The main hit TSV contains:
 
@@ -262,42 +269,98 @@ coordinates, including negative-strand subject intervals without automatic
 reverse-complementing. `--density-output` enables upstream deep search and writes one
 row per input position with `density` and `max_score`.
 
-## Databases And Optional Packages
+## Technical Details
 
-pqsfinder itself requires no production database. The upstream vignette uses
-optional packages such as `BSgenome.Hsapiens.UCSC.hg38`, `Gviz`,
-`rtracklayer`, and `ggplot2` for genome-backed examples, visualization, and
-GFF export. Those suggested packages and large genome data are not part of this
-core image. The independent official Web application is not called by the R
-package and is not bundled or started by this app.
+Release: [v2.30.0-r1](https://github.com/taffish/pqsfinder/tree/v2.30.0-r1) · [Package manifest](https://github.com/taffish/pqsfinder/blob/36574be56f5a2d3fb435b1b9b30c974205fb5cc7/taffish.toml) · Image: `ghcr.io/taffish/pqsfinder:2.30.0-r1`
 
-Provide project sequences as FASTA or use the packaged R API. A richer plotting
-or genome-annotation environment should be composed separately rather than
-making every pqsfinder run carry a large optional visualization and genome
-stack.
+<details>
+<summary>Package overview</summary>
 
-Project FASTA has no fixed resource-catalog identity and is not downloaded by
-the helper. No database preparation or automatic discovery layer is needed.
-TAFFISH mounts the working directory. For a site-wide FASTA outside it, the
-administrator supplies readable files and traversable directories; users bind
-the reference read-only and write results to their own project directory:
+`pqsfinder` packages the Bioconductor
+[pqsfinder](https://bioconductor.org/packages/3.24/bioc/html/pqsfinder.html)
+R package for TAFFISH. It preserves the complete upstream R API and adds a
+small TAFFISH-maintained `pqsfinder-scan` file interface for reproducible
+FASTA-to-TSV scanning.
 
-```bash
-TAFFISH_CONTAINER_BACKEND=docker \
-TAFFISH_DOCKER_RUN_ARGS="-v /srv/references:/reference:ro" \
-  taf-pqsfinder pqsfinder-scan --input /reference/project.fa --output hits.tsv
-TAFFISH_CONTAINER_BACKEND=podman \
-TAFFISH_PODMAN_RUN_ARGS="-v /srv/references:/reference:ro" \
-  taf-pqsfinder pqsfinder-scan --input /reference/project.fa --output hits.tsv
-TAFFISH_CONTAINER_BACKEND=apptainer \
-TAFFISH_APPTAINER_RUN_ARGS="--bind /srv/references:/reference:ro" \
-  taf-pqsfinder pqsfinder-scan --input /reference/project.fa --output hits.tsv
+</details>
+
+<details>
+<summary>Package Identity</summary>
+
+- App name: `pqsfinder`
+- Command: `taf-pqsfinder`
+- TAFFISH version: `2.30.0-r1`
+- App kind: `tool`
+- Container image: `ghcr.io/taffish/pqsfinder:2.30.0-r1`
+- R version: `4.6.2`
+- Bioconductor release: `3.24`
+- Upstream pqsfinder version: `2.30.0`
+- Upstream source: official Bioconductor release source tarball
+- Upstream license: `BSD-2-Clause`
+- TAFFISH app license: `Apache-2.0`
+
+The app version follows the pqsfinder package version. Bioconductor `3.24` is
+the pinned runtime release, not the pqsfinder package version.
+
+</details>
+
+<details>
+<summary>What This App Packages</summary>
+
+pqsfinder is an R/Bioconductor package with an Rcpp/C++ search engine. Upstream
+does not publish a standalone command-line executable. This app therefore
+provides:
+
+- `R` and `Rscript`
+- pqsfinder `2.30.0` and its required Depends, Imports, and LinkingTo packages
+- BH `1.87.0-1`, compatibility-pinned because newer BH `1.90.0-1` removes the
+  `boost/cregex.hpp` header still required by pqsfinder `2.30.0`
+- `pqsfinder-scan`, a TAFFISH-maintained FASTA scanning helper
+- `pqsfinder-runtime-info`, a machine-readable runtime version helper
+- upstream DESCRIPTION, NEWS, CITATION, license, vignette, source provenance,
+  and an installed-package manifest under `/opt/pqsfinder/share`
+- a tiny offline R smoke fixture under `/opt/pqsfinder/share/testdata`
+
+The official source tarball is verified during image construction with SHA256:
+
+```text
+edd60fc067f231e986a3f9dfc5da4fdda755256368cd556f055ef8de9ec8a777
 ```
 
-No `chmod 777` or writable shared reference is required. Reference data keeps
-its own license. Optional genome packages are not silently downloaded.
+</details>
 
-## Platform, Runtime, And Image Design
+<details>
+<summary>Scope</summary>
+
+The complete upstream R interface supports:
+
+- DNA and RNA sequence scanning
+- positive, negative, or both-strand searches
+- overlapping PQS calls
+- imperfect G-runs with bulges and mismatches
+- configurable run, loop, length, defect, and score thresholds
+- deep search with per-position density and maximum-score vectors
+- custom R scoring functions
+- `PQSViews`, `GRanges`, `DNAStringSet`, and `RNAStringSet` conversions
+
+The `pqsfinder-scan` helper intentionally covers the stable file-oriented
+subset:
+
+- DNA or RNA FASTA input, including gzip-compressed FASTA
+- TSV hit output
+- optional FASTA output for matched intervals
+- optional per-position density and maximum-score TSV
+- common upstream search thresholds
+
+Custom scoring functions, scoring constants and penalties, loop/bulge scoring
+factors, `use_default_scoring`, and direct manipulation of Bioconductor objects
+remain available through R scripts. The helper is maintained by TAFFISH and is
+not an upstream pqsfinder executable.
+
+</details>
+
+<details>
+<summary>Platform, Runtime, And Image Design</summary>
 
 The container is declared for native `linux/amd64` and `linux/arm64`.
 pqsfinder is compiled from the same official source on each platform.
@@ -320,7 +383,10 @@ Large sequence collections and deep search can require substantial CPU and
 memory. Deep search stores per-position vectors, so resource use scales with
 the total input sequence length.
 
-## Boundaries
+</details>
+
+<details>
+<summary>Boundaries</summary>
 
 - `pqsfinder-scan` does not replace the complete upstream R API.
 - Custom scoring functions and advanced scoring-model controls are
@@ -331,17 +397,10 @@ the total input sequence length.
   formation or biological significance.
 - Production thresholds and downstream interpretation remain project-specific.
 
-## Troubleshooting
+</details>
 
-- If an R script is treated as a command, call it explicitly with
-  `taf-pqsfinder Rscript script.R`.
-- Preserve inner quotes with `--strand "'*'"` as shown above.
-- Use `--force` only when replacing existing helper outputs intentionally.
-- Invalid DNA/RNA symbol warnings, malformed FASTA and empty records fail
-  explicitly rather than silently dropping symbols or empty sequences.
-- Use `taf-pqsfinder pqsfinder-runtime-info` to inspect exact package versions.
-
-## Testing
+<details>
+<summary>Testing</summary>
 
 The smoke coverage checks:
 
@@ -373,7 +432,33 @@ non-root, read-only-root matrix; Apptainer uses a real contained, offline SIF.
 No backend exception is used. The final images are 326,748,662 bytes (ARM64)
 and 329,255,583 bytes (amd64), excluding separately supplied project FASTA.
 
-## License And Citation
+</details>
+
+<details>
+<summary>Upstream Resources</summary>
+
+- Project website: <https://pqsfinder.fi.muni.cz/>
+- Bioconductor release page: <https://bioconductor.org/packages/3.24/bioc/html/pqsfinder.html>
+- Official vignette: <https://bioconductor.org/packages/3.24/bioc/vignettes/pqsfinder/inst/doc/pqsfinder.html>
+- Official source repository: <https://git.bioconductor.org/packages/pqsfinder>
+
+</details>
+
+## Troubleshooting
+
+- If an R script is treated as a command, call it explicitly with
+  `taf-pqsfinder Rscript script.R`.
+- Preserve inner quotes with `--strand "'*'"` as shown above.
+- Use `--force` only when replacing existing helper outputs intentionally.
+- Invalid DNA/RNA symbol warnings, malformed FASTA and empty records fail
+  explicitly rather than silently dropping symbols or empty sequences.
+- Use `taf-pqsfinder pqsfinder-runtime-info` to inspect exact package versions.
+
+## License and Citation
+
+TAFFISH packaging: `Apache-2.0`.
+
+Upstream license information: BSD-2-Clause.
 
 The TAFFISH packaging code, helper interface, and documentation are distributed
 under `Apache-2.0`.
@@ -397,9 +482,6 @@ imperfection-tolerant search tool for potential quadruplex-forming sequences in
 R. Bioinformatics. 2017;33(21):3373-3379.
 DOI: `10.1093/bioinformatics/btx413`. PMID: `29077807`.
 
-## Upstream Resources
+### Citing TAFFISH
 
-- Project website: <https://pqsfinder.fi.muni.cz/>
-- Bioconductor release page: <https://bioconductor.org/packages/3.24/bioc/html/pqsfinder.html>
-- Official vignette: <https://bioconductor.org/packages/3.24/bioc/vignettes/pqsfinder/inst/doc/pqsfinder.html>
-- Official source repository: <https://git.bioconductor.org/packages/pqsfinder>
+Han K et al. [TAFFISH: shell-native command-level reproducibility for bioinformatics](https://doi.org/10.1093/bioinformatics/btag825). *Bioinformatics*. 2026;42(12):btag825.
