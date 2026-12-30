@@ -8,6 +8,19 @@ pqsfinder scans DNA or RNA sequences for potential G-quadruplexes and reports th
 
 **[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
+## What's Included
+
+**R 4.6.2 and Bioconductor 3.24** provide pqsfinder 2.30.0. Use `Rscript` for scripts with `library(pqsfinder)` or select `R` for the console. The two helpers are `pqsfinder-scan` and `pqsfinder-runtime-info`.
+
+| Purpose | Packages and versions |
+| --- | --- |
+| Sequence and range classes | `pqsfinder 2.30.0` · `Biostrings 2.82.0` · `GenomicRanges 1.66.0` · `IRanges 2.48.0` · `XVector 0.54.0` · `S4Vectors 0.52.0` · `Seqinfo 1.4.0` |
+| Package support | `BH 1.87.0-1` · `Rcpp 1.1.2` · `BiocGenerics 0.60.0` · `BiocManager 1.30.27` · `BiocVersion 3.24.0` · `crayon 1.5.3` · `generics 0.1.4` |
+
+Large genome packages and optional resources such as Gviz are separate.
+
+**Other installed R packages** — `base 4.6.2`, `compiler 4.6.2`, `datasets 4.6.2`, `graphics 4.6.2`, `grDevices 4.6.2`, `grid 4.6.2`, `methods 4.6.2`, `parallel 4.6.2`, `splines 4.6.2`, `stats 4.6.2`, `stats4 4.6.2`, `tcltk 4.6.2`, `tools 4.6.2`, `translations 4.6.2`, `utils 4.6.2`.
+
 ## Installation
 
 New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
